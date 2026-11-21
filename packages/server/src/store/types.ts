@@ -18,9 +18,17 @@ export interface SubscriberKeys {
   encryptionCertificate?: string;
 }
 
+/**
+ * EBICS subscriber model. `T` = transport only (X002 + E002, HIA only, no INI, no
+ * electronic signature: payments are approved afterwards in the bank's web app).
+ * `TS` = transport and signature (adds the A005/A006 key sent with INI).
+ */
+export type EbicsType = 'T' | 'TS';
+
 export interface Subscriber {
   partnerId: string;
   userId: string;
+  ebicsType: EbicsType;
   state: SubscriberState;
   keys: SubscriberKeys;
   createdAt: string;
@@ -101,6 +109,32 @@ export interface UploadedOrder {
   createdAt: string;
 }
 
+export type PendingPaymentStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+/** One credit transfer from an uploaded pain.001, held until a user approves it. */
+export interface PaymentInstruction {
+  debtorIban?: string;
+  creditorName?: string;
+  creditorIban?: string;
+  creditorBic?: string;
+  amountCents: number;
+  endToEndId?: string;
+  remittanceInfo?: string;
+}
+
+/** An uploaded payment file of a T subscriber, waiting for approval in the web app. */
+export interface PendingPayment {
+  id: number;
+  partnerId: string;
+  userId: string;
+  uploadedOrderId?: number;
+  status: PendingPaymentStatus;
+  instructions: PaymentInstruction[];
+  totalCents: number;
+  createdAt: string;
+  decidedAt?: string;
+}
+
 export interface DownloadData {
   id: number;
   serviceName: string;
@@ -114,7 +148,7 @@ export interface EbicsStore {
   getHostConfig(): HostConfig | undefined;
   setHostConfig(config: HostConfig): void;
 
-  createSubscriber(partnerId: string, userId: string): Subscriber;
+  createSubscriber(partnerId: string, userId: string, ebicsType?: EbicsType): Subscriber;
   getSubscriber(partnerId: string, userId: string): Subscriber | undefined;
   listSubscribers(): Subscriber[];
   updateSubscriberState(partnerId: string, userId: string, state: SubscriberState): void;
@@ -149,6 +183,11 @@ export interface EbicsStore {
   listUploadedOrders(): UploadedOrder[];
   getUploadedOrder(id: number): UploadedOrder | undefined;
   markUploadedOrderProcessed(id: number): void;
+
+  createPendingPayment(data: Omit<PendingPayment, 'id' | 'status' | 'totalCents' | 'createdAt' | 'decidedAt'>): PendingPayment;
+  listPendingPayments(status?: PendingPaymentStatus): PendingPayment[];
+  getPendingPayment(id: number): PendingPayment | undefined;
+  decidePendingPayment(id: number, status: 'CONFIRMED' | 'REJECTED'): void;
 
   reset(): void;
 }

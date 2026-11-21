@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { EbicsStore, Subscriber, SubscriberKeys, HostConfig, BankKeys, ActivityLogEntry, ProtocolLogEntry, Transaction, TransactionPhase, DownloadData, BankingStore, BankConfig, Person, Account, Booking, AppStore, UploadedOrder } from './types.js';
+import type { EbicsStore, Subscriber, SubscriberKeys, HostConfig, BankKeys, ActivityLogEntry, ProtocolLogEntry, Transaction, TransactionPhase, DownloadData, BankingStore, BankConfig, Person, Account, Booking, AppStore, UploadedOrder, EbicsType, PendingPayment, PendingPaymentStatus, PaymentInstruction } from './types.js';
 import { SubscriberState } from './types.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
@@ -17,6 +17,12 @@ export class SqliteStore implements AppStore {
 
     const schema = readFileSync(resolve(__dirname, 'schema.sql'), 'utf8');
     this.db.exec(schema);
+
+    // Databases created before T support lack the column; add it (existing rows are TS).
+    const cols = this.db.prepare("PRAGMA table_info(subscribers)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === 'ebics_type')) {
+      this.db.exec("ALTER TABLE subscribers ADD COLUMN ebics_type TEXT NOT NULL DEFAULT 'TS'");
+    }
   }
 
   getHostConfig(): HostConfig | undefined {
@@ -50,11 +56,11 @@ export class SqliteStore implements AppStore {
     );
   }
 
-  createSubscriber(partnerId: string, userId: string): Subscriber {
+  createSubscriber(partnerId: string, userId: string, ebicsType: EbicsType = 'TS'): Subscriber {
     this.db.prepare(`
-      INSERT INTO subscribers (partner_id, user_id, state)
-      VALUES (?, ?, ?)
-    `).run(partnerId, userId, SubscriberState.NEW);
+      INSERT INTO subscribers (partner_id, user_id, ebics_type, state)
+      VALUES (?, ?, ?, ?)
+    `).run(partnerId, userId, ebicsType, SubscriberState.NEW);
 
     return this.getSubscriber(partnerId, userId)!;
   }
@@ -299,6 +305,45 @@ export class SqliteStore implements AppStore {
     this.db.prepare('UPDATE uploaded_orders SET processed = 1 WHERE id = ?').run(id);
   }
 
+  createPendingPayment(data: Omit<PendingPayment, 'id' | 'status' | 'totalCents' | 'createdAt' | 'decidedAt'>): PendingPayment {
+    const total = data.instructions.reduce((sum, i) => sum + i.amountCents, 0);
+    const result = this.db.prepare(`
+      INSERT INTO pending_payments (partner_id, user_id, uploaded_order_id, status, instructions, total_cents)
+      VALUES (?, ?, ?, 'PENDING', ?, ?)
+    `).run(data.partnerId, data.userId, data.uploadedOrderId ?? null, JSON.stringify(data.instructions), total);
+    return this.getPendingPayment(Number(result.lastInsertRowid))!;
+  }
+
+  listPendingPayments(status?: PendingPaymentStatus): PendingPayment[] {
+    const rows = (status
+      ? this.db.prepare('SELECT * FROM pending_payments WHERE status = ? ORDER BY id DESC').all(status)
+      : this.db.prepare('SELECT * FROM pending_payments ORDER BY id DESC').all()) as Record<string, string | number | null>[];
+    return rows.map((r) => this.rowToPendingPayment(r));
+  }
+
+  getPendingPayment(id: number): PendingPayment | undefined {
+    const row = this.db.prepare('SELECT * FROM pending_payments WHERE id = ?').get(id) as Record<string, string | number | null> | undefined;
+    return row ? this.rowToPendingPayment(row) : undefined;
+  }
+
+  decidePendingPayment(id: number, status: 'CONFIRMED' | 'REJECTED'): void {
+    this.db.prepare("UPDATE pending_payments SET status = ?, decided_at = datetime('now') WHERE id = ?").run(status, id);
+  }
+
+  private rowToPendingPayment(row: Record<string, string | number | null>): PendingPayment {
+    return {
+      id: row['id'] as number,
+      partnerId: row['partner_id'] as string,
+      userId: row['user_id'] as string,
+      uploadedOrderId: (row['uploaded_order_id'] as number | null) ?? undefined,
+      status: row['status'] as PendingPaymentStatus,
+      instructions: JSON.parse(row['instructions'] as string) as PaymentInstruction[],
+      totalCents: row['total_cents'] as number,
+      createdAt: row['created_at'] as string,
+      decidedAt: (row['decided_at'] as string | null) ?? undefined,
+    };
+  }
+
   private rowToUploadedOrder(row: Record<string, string | number | null>): UploadedOrder {
     return {
       id: row['id'] as number,
@@ -323,6 +368,7 @@ export class SqliteStore implements AppStore {
     this.db.exec('DELETE FROM accounts');
     this.db.exec('DELETE FROM persons');
     this.db.exec('DELETE FROM bank_config');
+    this.db.exec('DELETE FROM pending_payments');
     this.db.exec('DELETE FROM uploaded_orders');
     this.db.exec('DELETE FROM subscribers');
     this.db.exec('DELETE FROM host_config');
@@ -612,6 +658,7 @@ export class SqliteStore implements AppStore {
     return {
       partnerId: row['partner_id']!,
       userId: row['user_id']!,
+      ebicsType: (row['ebics_type'] === 'T' ? 'T' : 'TS') as EbicsType,
       state: row['state'] as SubscriberState,
       keys: {
         signatureVersion: row['signature_version'] ?? undefined,

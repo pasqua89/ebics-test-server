@@ -1,4 +1,4 @@
-import type { Subscriber, HostConfig, Stats, ActivityLogEntry, ProtocolLogSummary, ProtocolLogEntry, BankConfig, Person, Account, Booking } from './types.js';
+import type { Subscriber, HostConfig, Stats, ActivityLogEntry, ProtocolLogSummary, ProtocolLogEntry, BankConfig, Person, Account, Booking, EbicsType, Payment } from './types.js';
 
 const API = '/api';
 
@@ -26,10 +26,10 @@ export const getStats = () => json<Stats>(`${API}/stats`);
 export const listSubscribers = () => json<Subscriber[]>(`${API}/subscribers`);
 export const getSubscriber = (partnerId: string, userId: string) =>
   json<Subscriber>(`${API}/subscribers/${encodeURIComponent(partnerId)}/${encodeURIComponent(userId)}`);
-export const createSubscriber = (partnerId: string, userId: string) =>
+export const createSubscriber = (partnerId: string, userId: string, ebicsType: EbicsType = 'TS') =>
   json<Subscriber>(`${API}/subscribers`, {
     method: 'POST',
-    body: JSON.stringify({ partnerId, userId }),
+    body: JSON.stringify({ partnerId, userId, ebicsType }),
   });
 export const activateSubscriber = (partnerId: string, userId: string) =>
   json<Subscriber>(`${API}/subscribers/${encodeURIComponent(partnerId)}/${encodeURIComponent(userId)}/activate`, {
@@ -125,3 +125,9 @@ export const getStatementUrl = (accountId: number, format: 'camt.053' | 'mt940',
 
 export const seedDemo = () =>
   json<{ bank: BankConfig; persons: Person[]; accounts: Account[]; bookingCount: number }>(`${BANK}/seed/demo`, { method: 'POST' });
+
+export const listPayments = () => json<Payment[]>(`${API}/payments`);
+export const confirmPayment = (id: number) =>
+  json<Payment>(`${API}/payments/${id}/confirm`, { method: 'POST' });
+export const rejectPayment = (id: number) =>
+  json<Payment>(`${API}/payments/${id}/reject`, { method: 'POST' });

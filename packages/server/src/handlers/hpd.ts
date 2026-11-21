@@ -5,7 +5,7 @@ import { EBICS_NS } from '../protocol/constants.js';
 
 export function handleHpd(
   _ctx: HandlerContext,
-  _subscriber: Subscriber,
+  subscriber: Subscriber,
   hostConfig: HostConfig,
   _store: EbicsStore,
 ): string {
@@ -22,7 +22,10 @@ export function handleHpd(
   version.ele(EBICS_NS.H005, 'Protocol').txt('H005');
   version.ele(EBICS_NS.H005, 'Authentication').txt('X002');
   version.ele(EBICS_NS.H005, 'Encryption').txt('E002');
-  version.ele(EBICS_NS.H005, 'Signature').txt('A006');
+  // EBICS T subscribers have no signature key, so the bank advertises none to them.
+  if (subscriber.ebicsType !== 'T') {
+    version.ele(EBICS_NS.H005, 'Signature').txt('A006');
+  }
   protocol.ele(EBICS_NS.H005, 'Recovery').att('supported', 'false');
   protocol.ele(EBICS_NS.H005, 'PreValidation').att('supported', 'false');
   protocol.ele(EBICS_NS.H005, 'ClientDataDownload').att('supported', 'true');

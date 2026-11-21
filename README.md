@@ -10,6 +10,7 @@ inspect every request and response.
 ## Features
 
 - EBICS H005 protocol over a single `/ebics` endpoint
+- Both EBICS subscriber models: **T** (transport only) and **TS** (transport and signature), chosen per subscriber
 - Key exchange: INI, HIA, HPB, plus key management (HCA, HCS, PUB, SPR)
 - Order info downloads: HEV, HPD, HKD, HTD, HAA, HAC
 - Generic upload and download: BTU and BTD with BTF service parameters
@@ -70,6 +71,36 @@ bank keys with HPB.
 
 To skip the activation step during local testing, start the server with
 `EBICS_ALLOW_PREACTIVATION=true` so HPB works right after INI and HIA.
+
+## EBICS T and TS subscribers
+
+Every subscriber has an EBICS type, chosen when it is created (admin UI, or `ebicsType` in
+`POST /api/subscribers`; default `TS`):
+
+| | TS (transport and signature) | T (transport only) |
+| --- | --- | --- |
+| Key orders | `INI` (A005/A006 signature key) and `HIA` (X002 + E002) | `HIA` only; `INI` is refused with `EBICS_UNSUPPORTED_ORDER_TYPE` |
+| Ready for activation | after both `INI` and `HIA` | after `HIA` |
+| `HPD` | advertises signature version `A006` | advertises none |
+| Uploaded `pain.001` (BTU) | booked immediately, the electronic signature is the approval | held as a pending payment until confirmed |
+
+### Approving T payments
+
+T has no electronic signature, so a real bank asks a user to approve uploaded payments in its web
+app. Here the admin UI page **Payments** plays that role: it lists the pending payment files, and
+**Confirm** books them (debiting the debtor account and crediting the creditor when it is held
+here), **Reject** discards them. The same actions are available through the admin API:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/payments[?status=PENDING\|CONFIRMED\|REJECTED]` | List payments |
+| `GET /api/payments/:id` | One payment with its transfers |
+| `POST /api/payments/:id/confirm` | Book the payment (`409` if already decided) |
+| `POST /api/payments/:id/reject` | Discard the payment (`409` if already decided) |
+
+Files are still validated when uploaded (unknown debtor account, malformed IBAN and so on bounce
+immediately with the usual return code); only the booking waits for the approval.
+Databases created before T support are migrated automatically and their subscribers stay `TS`.
 
 ## Demo data
 

@@ -15,9 +15,13 @@ export interface SubscriberKeys {
   encryptionCertificate?: string;
 }
 
+/** T = transport only (HIA, no INI, payments approved in the web app); TS = transport and signature. */
+export type EbicsType = 'T' | 'TS';
+
 export interface Subscriber {
   partnerId: string;
   userId: string;
+  ebicsType: EbicsType;
   state: SubscriberState;
   keys: SubscriberKeys;
   createdAt: string;
@@ -126,4 +130,28 @@ export interface Booking {
   endToEndId?: string;
   transactionCode: string;
   createdAt: string;
+}
+
+export type PaymentStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+export interface PaymentInstruction {
+  debtorIban?: string;
+  creditorName?: string;
+  creditorIban?: string;
+  creditorBic?: string;
+  amountCents: number;
+  endToEndId?: string;
+  remittanceInfo?: string;
+}
+
+export interface Payment {
+  id: number;
+  partnerId: string;
+  userId: string;
+  uploadedOrderId?: number;
+  status: PaymentStatus;
+  instructions: PaymentInstruction[];
+  totalCents: number;
+  createdAt: string;
+  decidedAt?: string;
 }

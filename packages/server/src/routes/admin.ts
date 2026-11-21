@@ -4,6 +4,7 @@ import { SubscriberState } from '../store/types.js';
 import { generateBankKeys } from '../bank/bank-keys.js';
 import { createBankingAdminRoute } from './admin-banking.js';
 import { calculateIban } from '../banking/iban.js';
+import { bookPayments } from '../banking/processors/pain001.js';
 
 export function createAdminRoute(store: AppStore, hostId?: string) {
   const app = new Hono();
@@ -44,9 +45,12 @@ export function createAdminRoute(store: AppStore, hostId?: string) {
   });
 
   app.post('/subscribers', async (c) => {
-    const body = await c.req.json<{ partnerId: string; userId: string }>();
+    const body = await c.req.json<{ partnerId: string; userId: string; ebicsType?: string }>();
     if (!body?.partnerId || !body?.userId) {
       return c.json({ error: 'partnerId and userId are required' }, 400);
+    }
+    if (body.ebicsType !== undefined && body.ebicsType !== 'T' && body.ebicsType !== 'TS') {
+      return c.json({ error: "ebicsType must be 'T' or 'TS'" }, 400);
     }
 
     if (store.getSubscriber(body.partnerId, body.userId)) {
@@ -56,13 +60,62 @@ export function createAdminRoute(store: AppStore, hostId?: string) {
       );
     }
 
-    const subscriber = store.createSubscriber(body.partnerId, body.userId);
+    const subscriber = store.createSubscriber(body.partnerId, body.userId, body.ebicsType === 'T' ? 'T' : 'TS');
     store.logActivity({
       eventType: 'subscriber_created',
       partnerId: body.partnerId,
       userId: body.userId,
     });
     return c.json(subscriber, 201);
+  });
+
+  // Payments uploaded by EBICS T subscribers wait here until a user approves them
+  // (the stand-in for approving them in a real bank's web app).
+  app.get('/payments', (c) => {
+    const status = c.req.query('status');
+    if (status !== undefined && status !== 'PENDING' && status !== 'CONFIRMED' && status !== 'REJECTED') {
+      return c.json({ error: 'status must be PENDING, CONFIRMED or REJECTED' }, 400);
+    }
+    return c.json(store.listPendingPayments(status));
+  });
+
+  app.get('/payments/:id', (c) => {
+    const payment = store.getPendingPayment(Number(c.req.param('id')));
+    if (!payment) return c.json({ error: 'Not found' }, 404);
+    return c.json(payment);
+  });
+
+  app.post('/payments/:id/confirm', (c) => {
+    const payment = store.getPendingPayment(Number(c.req.param('id')));
+    if (!payment) return c.json({ error: 'Not found' }, 404);
+    if (payment.status !== 'PENDING') {
+      return c.json({ error: 'Payment already decided', currentStatus: payment.status }, 409);
+    }
+    bookPayments(payment.instructions, store);
+    store.decidePendingPayment(payment.id, 'CONFIRMED');
+    store.logActivity({
+      eventType: 'payment_confirmed',
+      partnerId: payment.partnerId,
+      userId: payment.userId,
+      details: { paymentId: payment.id, totalCents: payment.totalCents },
+    });
+    return c.json(store.getPendingPayment(payment.id));
+  });
+
+  app.post('/payments/:id/reject', (c) => {
+    const payment = store.getPendingPayment(Number(c.req.param('id')));
+    if (!payment) return c.json({ error: 'Not found' }, 404);
+    if (payment.status !== 'PENDING') {
+      return c.json({ error: 'Payment already decided', currentStatus: payment.status }, 409);
+    }
+    store.decidePendingPayment(payment.id, 'REJECTED');
+    store.logActivity({
+      eventType: 'payment_rejected',
+      partnerId: payment.partnerId,
+      userId: payment.userId,
+      details: { paymentId: payment.id, totalCents: payment.totalCents },
+    });
+    return c.json(store.getPendingPayment(payment.id));
   });
 
   app.get('/subscribers', (c) => {

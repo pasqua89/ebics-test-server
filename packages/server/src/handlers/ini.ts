@@ -30,6 +30,11 @@ export function handleIni(
     return buildKeyManagementResponse(ReturnCode.EBICS_USER_UNKNOWN, ReturnCode.EBICS_USER_UNKNOWN);
   }
 
+  // EBICS T has no electronic signature key, hence no INI.
+  if (subscriber.ebicsType === 'T') {
+    return buildKeyManagementResponse(ReturnCode.EBICS_UNSUPPORTED_ORDER_TYPE, ReturnCode.EBICS_UNSUPPORTED_ORDER_TYPE);
+  }
+
   if (subscriber.state !== SubscriberState.NEW &&
       subscriber.state !== SubscriberState.PARTIALLY_INITIALIZED_HIA) {
     return buildKeyManagementResponse(ReturnCode.EBICS_INVALID_USER_STATE, ReturnCode.EBICS_INVALID_USER_STATE);

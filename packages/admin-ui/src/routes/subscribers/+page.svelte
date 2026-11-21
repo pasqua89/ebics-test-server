@@ -4,7 +4,7 @@
   import StateBadge from '$lib/components/StateBadge.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { createSubscriber, activateSubscriber, deleteSubscriber } from '$lib/api.js';
-  import type { Subscriber } from '$lib/types.js';
+  import type { Subscriber, EbicsType } from '$lib/types.js';
 
   interface Props {
     data: { subscribers: Subscriber[] };
@@ -15,6 +15,7 @@
   let showModal = $state(false);
   let newPartnerId = $state('');
   let newUserId = $state('');
+  let newEbicsType = $state<EbicsType>('TS');
   let creating = $state(false);
   let error = $state('');
 
@@ -23,10 +24,11 @@
     creating = true;
     error = '';
     try {
-      await createSubscriber(newPartnerId.trim(), newUserId.trim());
+      await createSubscriber(newPartnerId.trim(), newUserId.trim(), newEbicsType);
       showModal = false;
       newPartnerId = '';
       newUserId = '';
+      newEbicsType = 'TS';
       await invalidateAll();
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to create subscriber';
@@ -66,7 +68,7 @@
   <div class="text-center py-16 text-base-content/40">
     <Icon name="subscribers" class="w-12 h-12 mx-auto mb-3 opacity-30" />
     <p class="text-lg">No subscribers yet</p>
-    <p class="text-sm mt-1">Create one to get started with the INI flow.</p>
+    <p class="text-sm mt-1">Create one to get started with the INI/HIA flow (TS) or the HIA flow (T).</p>
   </div>
 {:else}
   <div class="overflow-x-auto bg-base-200 rounded-xl">
@@ -75,6 +77,7 @@
         <tr>
           <th>Partner ID</th>
           <th>User ID</th>
+          <th>Type</th>
           <th>State</th>
           <th>Created</th>
           <th class="w-48"></th>
@@ -87,6 +90,7 @@
               <a href="{base}/subscribers/{sub.partnerId}/{sub.userId}" class="link link-hover">{sub.partnerId}</a>
             </td>
             <td class="font-mono">{sub.userId}</td>
+            <td><span class="badge badge-outline badge-sm">EBICS {sub.ebicsType}</span></td>
             <td><StateBadge state={sub.state} /></td>
             <td class="text-sm text-base-content/50">{new Date(sub.createdAt + 'Z').toLocaleDateString()}</td>
             <td>
@@ -116,6 +120,13 @@
       <div class="form-control mt-3">
         <label class="label" for="userId"><span class="label-text text-xs">User ID</span></label>
         <input id="userId" type="text" class="input input-bordered input-sm" bind:value={newUserId} placeholder="e.g. USER1" />
+      </div>
+      <div class="form-control mt-3">
+        <label class="label" for="ebicsType"><span class="label-text text-xs">EBICS type</span></label>
+        <select id="ebicsType" class="select select-bordered select-sm" bind:value={newEbicsType}>
+          <option value="TS">TS: transport and signature</option>
+          <option value="T">T: transport only</option>
+        </select>
       </div>
       {#if error}
         <div class="alert alert-error mt-4 text-sm">{error}</div>

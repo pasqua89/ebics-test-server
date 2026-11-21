@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS host_config (
 CREATE TABLE IF NOT EXISTS subscribers (
     partner_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
+    ebics_type TEXT NOT NULL DEFAULT 'TS',
     state TEXT NOT NULL DEFAULT 'NEW',
     signature_version TEXT,
     signature_certificate TEXT,
@@ -123,6 +124,18 @@ CREATE TABLE IF NOT EXISTS uploaded_orders (
     raw_content TEXT NOT NULL,
     processed INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pending_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    uploaded_order_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    instructions TEXT NOT NULL,
+    total_cents INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS protocol_log (

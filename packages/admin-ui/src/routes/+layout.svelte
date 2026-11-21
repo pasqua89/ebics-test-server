@@ -23,6 +23,7 @@
     { href: '/banking', label: 'Bank Config', icon: 'bank', exact: true },
     { href: '/banking/persons', label: 'Persons', icon: 'persons', exact: false },
     { href: '/banking/accounts', label: 'Accounts', icon: 'accounts', exact: false },
+    { href: '/payments', label: 'Payments', icon: 'payments', exact: false },
   ];
 
   function isActive(href: string, exact = false): boolean {
