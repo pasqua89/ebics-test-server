@@ -22,7 +22,9 @@ inspect every request and response.
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20, 22 or 24 (an `.nvmrc` pins 22; run `nvm use`). `better-sqlite3` is a native module and
+  may have no prebuilt binary for the newest Node releases, which fails at start-up with
+  "Could not locate the bindings file".
 - pnpm
 
 ## Quick start
