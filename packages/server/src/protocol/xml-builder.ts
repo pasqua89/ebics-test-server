@@ -1,6 +1,6 @@
 import { create } from 'xmlbuilder2';
 import { EBICS_NS, EBICS_VERSION, EBICS_REVISION } from './constants.js';
-import { getReportText, ReturnCode } from './return-codes.js';
+import { getReportText, splitReturnCodes, ReturnCode } from './return-codes.js';
 import type { HandlerResult } from '../handlers/handler-types.js';
 
 export function buildHevResponse(
@@ -26,11 +26,12 @@ export function buildHevResponse(
 }
 
 export function buildKeyManagementResponse(
-  technicalCode: ReturnCode,
-  businessCode: ReturnCode,
+  requestedTechnicalCode: ReturnCode,
+  requestedBusinessCode: ReturnCode,
   orderData?: { encryptedOrderData: string; transactionKey: string },
   orderId?: string,
 ): HandlerResult {
+  const [technicalCode, businessCode] = splitReturnCodes(requestedTechnicalCode, requestedBusinessCode);
   const root = create({ version: '1.0', encoding: 'UTF-8' })
     .ele(EBICS_NS.H005, 'ebicsKeyManagementResponse')
     .att('Version', EBICS_VERSION)
@@ -107,7 +108,10 @@ export interface EbicsResponseOptions {
   };
 }
 
-export function buildEbicsResponse(options: EbicsResponseOptions): HandlerResult {
+export function buildEbicsResponse(requested: EbicsResponseOptions): HandlerResult {
+  // EBICS 3.0 Annex 1: business-related codes go into the body, the technical code stays EBICS_OK.
+  const [technicalCode, businessCode] = splitReturnCodes(requested.technicalCode, requested.businessCode);
+  const options = { ...requested, technicalCode, businessCode };
   const root = create({ version: '1.0', encoding: 'UTF-8' })
     .ele(EBICS_NS.H005, 'ebicsResponse')
     .att('Version', EBICS_VERSION)

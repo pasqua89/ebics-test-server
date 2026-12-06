@@ -102,7 +102,7 @@ async function doUpload(
   content: string,
 ): Promise<string> {
   const bankEncPubKey = getBankEncPubKey(store);
-  const enc = encryptUploadContent(content, bankEncPubKey, PARTNER_ID, USER_ID);
+  const enc = encryptUploadContent(content, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
   const initRes = await postEbics(app, buildEbicsKeyMgmtUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, orderType, enc));
   const initBody = await initRes.text();
   expect(initBody).toContain('000000');

@@ -1,4 +1,4 @@
-import { generateKeyPairSync, createHash, createSign, privateDecrypt, createDecipheriv, createCipheriv, publicEncrypt, randomBytes, constants } from 'node:crypto';
+import { generateKeyPairSync, createHash, createSign, sign, privateDecrypt, createDecipheriv, createCipheriv, publicEncrypt, randomBytes, constants } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import forge from 'node-forge';
 import * as xmlCrypto from 'xml-crypto';
@@ -392,11 +392,29 @@ export interface EncryptedUpload {
   signatureDataB64: string;
 }
 
+export interface UploadSigningOptions {
+  /** Sign this text instead of the uploaded content (simulates a tampered order). */
+  signedContent?: string;
+  /** Put this PartnerID/UserID into the signature document instead of the subscriber's. */
+  signerPartnerId?: string;
+  signerUserId?: string;
+  /** Use this DataDigest instead of the correct one. */
+  dataDigest?: string;
+}
+
+/** SHA-256 of the order data without CR, LF and 0x1A: what the A006 signature and the DataDigest cover. */
+export function a006Hash(content: string): Buffer {
+  const kept = Buffer.from(content, 'utf8').filter((b) => b !== 0x0d && b !== 0x0a && b !== 0x1a);
+  return createHash('sha256').update(kept).digest();
+}
+
 export function encryptUploadContent(
   content: string,
   bankEncPubKeyPem: string,
   partnerId: string,
   userId: string,
+  signaturePrivateKeyPem: string,
+  options: UploadSigningOptions = {},
 ): EncryptedUpload {
   const compressed = deflateSync(Buffer.from(content, 'utf8'));
   const txKey = randomBytes(16);
@@ -416,10 +434,16 @@ export function encryptUploadContent(
     txKey,
   ).toString('base64');
 
-  const dataDigest = createHash('sha256').update(compressed).digest('base64');
+  // A006: RSASSA-PSS (SHA-256, MGF1, salt 32) over the hash of the order data; DataDigest is that same hash.
+  const hash = a006Hash(options.signedContent ?? content);
+  const dataDigest = options.dataDigest ?? hash.toString('base64');
+  const signatureValue = sign('sha256', hash, {
+    key: signaturePrivateKeyPem,
+    padding: constants.RSA_PKCS1_PSS_PADDING,
+    saltLength: 32,
+  }).toString('base64');
 
-  // Build minimal UserSignatureData XML
-  const sigXml = `<?xml version="1.0" encoding="UTF-8"?><UserSignatureData xmlns="http://www.ebics.org/S002"><OrderSignatureData><SignatureVersion>A006</SignatureVersion><SignatureValue>${randomBytes(32).toString('base64')}</SignatureValue><PartnerID>${partnerId}</PartnerID><UserID>${userId}</UserID></OrderSignatureData></UserSignatureData>`;
+  const sigXml = `<?xml version="1.0" encoding="UTF-8"?><UserSignatureData xmlns="http://www.ebics.org/S002"><OrderSignatureData><SignatureVersion>A006</SignatureVersion><SignatureValue>${signatureValue}</SignatureValue><PartnerID>${options.signerPartnerId ?? partnerId}</PartnerID><UserID>${options.signerUserId ?? userId}</UserID></OrderSignatureData></UserSignatureData>`;
   const sigCompressed = deflateSync(Buffer.from(sigXml, 'utf8'));
   const sigCipher = createCipheriv('aes-128-cbc', txKey, iv);
   const sigEncrypted = Buffer.concat([sigCipher.update(sigCompressed), sigCipher.final()]);
@@ -437,13 +461,14 @@ export function buildEbicsUploadInitRequest(
   serviceName: string,
   msgName: string,
   enc: EncryptedUpload,
+  signatureFlag = false,
 ): string {
   const nonce = generateNonce();
   const timestamp = new Date().toISOString();
   const authDigest = computeCertDigest(bankCerts.authCertPem);
   const encDigest = computeCertDigest(bankCerts.encCertPem);
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><ebicsRequest xmlns="urn:org:ebics:H005" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Version="H005" Revision="1"><header authenticate="true"><static><HostID>${hostId}</HostID><Nonce>${nonce}</Nonce><Timestamp>${timestamp}</Timestamp><PartnerID>${partnerId}</PartnerID><UserID>${userId}</UserID><OrderDetails><AdminOrderType>BTU</AdminOrderType><BTUOrderParams xmlns="urn:org:ebics:H005"><Service><ServiceName>${serviceName}</ServiceName><MsgName>${msgName}</MsgName></Service></BTUOrderParams></OrderDetails><BankPubKeyDigests><Authentication Version="X002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${authDigest}</Authentication><Encryption Version="E002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${encDigest}</Encryption></BankPubKeyDigests><SecurityMedium>0000</SecurityMedium><NumSegments>${enc.numSegments}</NumSegments></static><mutable><TransactionPhase>Initialisation</TransactionPhase></mutable></header><AuthSignature/><body><DataTransfer><DataEncryptionInfo authenticate="true"><EncryptionPubKeyDigest Version="E002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${encDigest}</EncryptionPubKeyDigest><TransactionKey>${enc.wrappedKey}</TransactionKey></DataEncryptionInfo><SignatureData authenticate="true">${enc.signatureDataB64}</SignatureData><DataDigest SignatureVersion="A006">${enc.dataDigest}</DataDigest></DataTransfer></body></ebicsRequest>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><ebicsRequest xmlns="urn:org:ebics:H005" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Version="H005" Revision="1"><header authenticate="true"><static><HostID>${hostId}</HostID><Nonce>${nonce}</Nonce><Timestamp>${timestamp}</Timestamp><PartnerID>${partnerId}</PartnerID><UserID>${userId}</UserID><OrderDetails><AdminOrderType>BTU</AdminOrderType><BTUOrderParams xmlns="urn:org:ebics:H005"><Service><ServiceName>${serviceName}</ServiceName><MsgName>${msgName}</MsgName></Service>${signatureFlag ? '<SignatureFlag/>' : ''}</BTUOrderParams></OrderDetails><BankPubKeyDigests><Authentication Version="X002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${authDigest}</Authentication><Encryption Version="E002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${encDigest}</Encryption></BankPubKeyDigests><SecurityMedium>0000</SecurityMedium><NumSegments>${enc.numSegments}</NumSegments></static><mutable><TransactionPhase>Initialisation</TransactionPhase></mutable></header><AuthSignature/><body><DataTransfer><DataEncryptionInfo authenticate="true"><EncryptionPubKeyDigest Version="E002" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">${encDigest}</EncryptionPubKeyDigest><TransactionKey>${enc.wrappedKey}</TransactionKey></DataEncryptionInfo><SignatureData authenticate="true">${enc.signatureDataB64}</SignatureData><DataDigest SignatureVersion="A006">${enc.dataDigest}</DataDigest></DataTransfer></body></ebicsRequest>`;
 
   return signEbicsRequest(xml, keys.authKeyPair.privateKey);
 }

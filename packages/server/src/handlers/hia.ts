@@ -67,8 +67,8 @@ export function handleHia(
     encryptionCertificate: encCert,
   });
 
-  // T: HIA is the only key order, so it completes initialization. TS: INI is also required.
-  const newState = subscriber.ebicsType === 'T' || subscriber.state === SubscriberState.PARTIALLY_INITIALIZED_INI
+  // INI and HIA are both required, for T as well as TS (EBICS 3.0 §4.4.1.1).
+  const newState = subscriber.state === SubscriberState.PARTIALLY_INITIALIZED_INI
     ? SubscriberState.INITIALIZED
     : SubscriberState.PARTIALLY_INITIALIZED_HIA;
 

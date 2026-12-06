@@ -11,7 +11,14 @@ export function handleBtu(
   msgName: string | undefined,
   subscriber: Subscriber,
   store: AppStore,
+  signatureFlag: boolean,
 ): ReturnCode {
+  // EBICS 3.0: with a SignatureFlag the order is authorised inside EBICS by bank-technical signatures, which an
+  // EBICS T contract does not have: the subscriber is not entitled to submit it that way.
+  if (signatureFlag && subscriber.ebicsType === 'T') {
+    return ReturnCode.EBICS_AUTHORISATION_ORDER_IDENTIFIER_FAILED;
+  }
+
   const order = store.createUploadedOrder({
     partnerId: subscriber.partnerId,
     userId: subscriber.userId,
@@ -21,9 +28,10 @@ export function handleBtu(
   });
 
   try {
-    if (msgName === 'pain.001' && subscriber.ebicsType === 'T') {
-      // EBICS T carries no electronic signature: the payment file is only received here and
-      // booked once a user approves it in the bank's web app (admin UI, "Payments").
+    if (msgName === 'pain.001' && !signatureFlag) {
+      // No SignatureFlag: the signature is only a transport signature (always so for EBICS T) and the order is
+      // authorised outside EBICS. The payment file is only received here and booked once a user approves it in
+      // the bank's web app (admin UI, "Payments").
       const instructions = parsePain001(rawContent, store, subscriber.partnerId);
       store.createPendingPayment({
         partnerId: subscriber.partnerId,

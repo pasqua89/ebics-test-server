@@ -23,6 +23,15 @@ export class SqliteStore implements AppStore {
     if (!cols.some((c) => c.name === 'ebics_type')) {
       this.db.exec("ALTER TABLE subscribers ADD COLUMN ebics_type TEXT NOT NULL DEFAULT 'TS'");
     }
+    // Databases created before upload signature verification lack the DataDigest columns.
+    const txCols = this.db.prepare("PRAGMA table_info(transactions)").all() as { name: string }[];
+    if (!txCols.some((c) => c.name === 'data_digest')) {
+      this.db.exec('ALTER TABLE transactions ADD COLUMN data_digest TEXT');
+      this.db.exec('ALTER TABLE transactions ADD COLUMN data_digest_version TEXT');
+    }
+    if (!(this.db.prepare("PRAGMA table_info(transactions)").all() as { name: string }[]).some((c) => c.name === 'signature_flag')) {
+      this.db.exec('ALTER TABLE transactions ADD COLUMN signature_flag INTEGER');
+    }
   }
 
   getHostConfig(): HostConfig | undefined {
@@ -202,13 +211,13 @@ export class SqliteStore implements AppStore {
     const expires = new Date(Date.now() + 3600_000).toISOString().replace('T', ' ').replace('Z', '');
 
     this.db.prepare(`
-      INSERT INTO transactions (transaction_id, partner_id, user_id, host_id, direction, phase, order_type, num_segments, current_segment, segments, transaction_key, enc_key_digest, signature_data, service_name, msg_name, created_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO transactions (transaction_id, partner_id, user_id, host_id, direction, phase, order_type, num_segments, current_segment, segments, transaction_key, enc_key_digest, signature_data, data_digest, data_digest_version, signature_flag, service_name, msg_name, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       tx.transactionId, tx.partnerId, tx.userId, tx.hostId,
       tx.direction, tx.phase, tx.orderType, tx.numSegments, tx.currentSegment,
       JSON.stringify(tx.segments), tx.transactionKey, tx.encKeyDigest,
-      tx.signatureData ?? null, tx.serviceName ?? null, tx.msgName ?? null,
+      tx.signatureData ?? null, tx.dataDigest ?? null, tx.dataDigestVersion ?? null, tx.signatureFlag ? 1 : 0, tx.serviceName ?? null, tx.msgName ?? null,
       now, expires,
     );
 
@@ -603,6 +612,9 @@ export class SqliteStore implements AppStore {
       transactionKey: row['transaction_key'] as string,
       encKeyDigest: row['enc_key_digest'] as string,
       signatureData: (row['signature_data'] as string) ?? undefined,
+      dataDigest: (row['data_digest'] as string) ?? undefined,
+      dataDigestVersion: (row['data_digest_version'] as string) ?? undefined,
+      signatureFlag: row['signature_flag'] === 1,
       serviceName: (row['service_name'] as string) ?? undefined,
       msgName: (row['msg_name'] as string) ?? undefined,
       createdAt: row['created_at'] as string,

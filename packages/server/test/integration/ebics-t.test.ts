@@ -94,8 +94,12 @@ describe('EBICS T subscribers', () => {
       expect(bad.status).toBe(400);
     });
 
-    it('is initialized by HIA alone, then activates and serves HPB', async () => {
+    it('is initialized by INI and HIA like TS, then activates and serves HPB', async () => {
       store.createSubscriber(PARTNER_ID, USER_ID, 'T');
+
+      const ini = await postEbics(app, buildIniRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
+      expect(await ini.text()).toContain('000000');
+      expect(store.getSubscriber(PARTNER_ID, USER_ID)!.state).toBe(SubscriberState.PARTIALLY_INITIALIZED_INI);
 
       const hia = await postEbics(app, buildHiaRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
       expect(await hia.text()).toContain('000000');
@@ -107,13 +111,12 @@ describe('EBICS T subscribers', () => {
       expect(await hpb.text()).toContain('000000');
     });
 
-    it('refuses INI because there is no signature key', async () => {
+    it('cannot be activated by HIA alone: the A006 transport-signature key is still missing', async () => {
       store.createSubscriber(PARTNER_ID, USER_ID, 'T');
 
-      const ini = await postEbics(app, buildIniRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
-      // 091006 = EBICS_UNSUPPORTED_ORDER_TYPE
-      expect(await ini.text()).toContain('091006');
-      expect(store.getSubscriber(PARTNER_ID, USER_ID)!.state).toBe(SubscriberState.NEW);
+      await postEbics(app, buildHiaRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
+      expect(store.getSubscriber(PARTNER_ID, USER_ID)!.state).toBe(SubscriberState.PARTIALLY_INITIALIZED_HIA);
+      expect((await activate()).status).toBe(400);
     });
 
     it('keeps TS requiring INI and HIA (HIA alone cannot be activated)', async () => {
@@ -128,9 +131,7 @@ describe('EBICS T subscribers', () => {
   describe('HPD', () => {
     async function hpdFor(ebicsType: 'T' | 'TS'): Promise<string> {
       store.createSubscriber(PARTNER_ID, USER_ID, ebicsType);
-      if (ebicsType === 'TS') {
-        await postEbics(app, buildIniRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
-      }
+      await postEbics(app, buildIniRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
       await postEbics(app, buildHiaRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
       await activate();
       await postEbics(app, buildHpbRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
@@ -142,14 +143,14 @@ describe('EBICS T subscribers', () => {
       return decryptDownloadResponse(await res.text(), clientKeys.encKeyPair.privateKey).orderData;
     }
 
-    it('advertises no A006 signature version to a T subscriber', async () => {
+    it('advertises X002, E002 and A006 to a T subscriber (its uploads carry a transport signature)', async () => {
       const orderData = await hpdFor('T');
       expect(orderData).toContain('X002');
       expect(orderData).toContain('E002');
-      expect(orderData).not.toContain('A006');
+      expect(orderData).toContain('A006');
     });
 
-    it('still advertises A006 to a TS subscriber', async () => {
+    it('advertises A006 to a TS subscriber', async () => {
       expect(await hpdFor('TS')).toContain('A006');
     });
   });
@@ -162,6 +163,7 @@ describe('EBICS T subscribers', () => {
 
     async function setupReadyT() {
       store.createSubscriber(PARTNER_ID, USER_ID, 'T');
+      await postEbics(app, buildIniRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
       await postEbics(app, buildHiaRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
       await activate();
       await postEbics(app, buildHpbRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys));
@@ -178,7 +180,7 @@ describe('EBICS T subscribers', () => {
     }
 
     async function uploadPain001(amount: string): Promise<string> {
-      const enc = encryptUploadContent(pain001(aliceIban, bobIban, amount), bankEncPubKey(store), PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(pain001(aliceIban, bobIban, amount), bankEncPubKey(store), PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
       const initRes = await postEbics(
         app,
         buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCertsOf(store), 'SCT', 'pain.001', enc),
@@ -237,7 +239,7 @@ describe('EBICS T subscribers', () => {
 
     it('still bounces an invalid file at upload time instead of queueing it', async () => {
       const foreign = calculateIban('10020030', '9999999999');
-      const enc = encryptUploadContent(pain001(foreign, bobIban, '10.00'), bankEncPubKey(store), PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(pain001(foreign, bobIban, '10.00'), bankEncPubKey(store), PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
       const initRes = await postEbics(
         app,
         buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCertsOf(store), 'SCT', 'pain.001', enc),

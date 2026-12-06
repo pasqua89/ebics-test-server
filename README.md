@@ -17,6 +17,8 @@ inspect every request and response.
 - Payment processing: parses pain.001 credit transfers
 - Statement generation: camt.053 and MT940
 - XML signing and schema validation on both requests and responses
+- Upload signature verification like a bank: every upload's A006 signature, `DataDigest` and signer are checked against the subscriber's INI key, for T and TS alike (`091301` signature verification failed, `091304` signer unknown, `091120` partner mismatch, `091111` unreadable signature file)
+- Return codes follow EBICS 3.0 Annex 1: business-related codes (e.g. `091301`, `090003`, `090004`) are returned in the response body while the technical code stays `000000`
 - SQLite storage that survives restarts
 - Admin UI for subscribers, banking data, and a full protocol log
 
@@ -81,14 +83,14 @@ Every subscriber has an EBICS type, chosen when it is created (admin UI, or `ebi
 
 | | TS (transport and signature) | T (transport only) |
 | --- | --- | --- |
-| Key orders | `INI` (A005/A006 signature key) and `HIA` (X002 + E002) | `HIA` only; `INI` is refused with `EBICS_UNSUPPORTED_ORDER_TYPE` |
-| Ready for activation | after both `INI` and `HIA` | after `HIA` |
-| `HPD` | advertises signature version `A006` | advertises none |
-| Uploaded `pain.001` (BTU) | booked immediately, the electronic signature is the approval | held as a pending payment until confirmed |
+| Key orders | `INI` (A005/A006 signature key) and `HIA` (X002 + E002) | the same: `INI` and `HIA` (EBICS 3.0 §4.4.1.1) |
+| Ready for activation | after both `INI` and `HIA` | after both `INI` and `HIA` |
+| `HPD` | advertises signature version `A006` | advertises `A006` too |
+| Uploaded `pain.001` (BTU) | with a `SignatureFlag`: booked immediately, the bank-technical electronic signature is the approval; without it: held like T | no `SignatureFlag` (transport signature only): held as a pending payment until confirmed; a `SignatureFlag` is refused with `090003` (no bank-technical signing right) |
 
 ### Approving T payments
 
-T has no electronic signature, so a real bank asks a user to approve uploaded payments in its web
+A T subscriber's signature is only a transport signature, so a real bank asks a user to approve uploaded payments in its web
 app. Here the admin UI page **Payments** plays that role: it lists the pending payment files, and
 **Confirm** books them (debiting the debtor account and crediting the creditor when it is held
 here), **Reject** discards them. The same actions are available through the admin API:

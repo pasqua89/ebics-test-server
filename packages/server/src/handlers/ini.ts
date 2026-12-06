@@ -30,11 +30,8 @@ export function handleIni(
     return buildKeyManagementResponse(ReturnCode.EBICS_USER_UNKNOWN, ReturnCode.EBICS_USER_UNKNOWN);
   }
 
-  // EBICS T has no electronic signature key, hence no INI.
-  if (subscriber.ebicsType === 'T') {
-    return buildKeyManagementResponse(ReturnCode.EBICS_UNSUPPORTED_ORDER_TYPE, ReturnCode.EBICS_UNSUPPORTED_ORDER_TYPE);
-  }
-
+  // EBICS 3.0 §4.4.1.1: every subscriber, T included, sends exactly one INI and one HIA. A T subscriber's
+  // A005/A006 key only produces transport signatures (no SignatureFlag), never bank-technical approval.
   if (subscriber.state !== SubscriberState.NEW &&
       subscriber.state !== SubscriberState.PARTIALLY_INITIALIZED_HIA) {
     return buildKeyManagementResponse(ReturnCode.EBICS_INVALID_USER_STATE, ReturnCode.EBICS_INVALID_USER_STATE);

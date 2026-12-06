@@ -5,7 +5,7 @@ import { handleHev } from '../handlers/hev.js';
 import { handleIni } from '../handlers/ini.js';
 import { handleHia } from '../handlers/hia.js';
 import { handleHpb } from '../handlers/hpb.js';
-import { getRootElementName, xpathString } from './xml-parser.js';
+import { getRootElementName, xpathSelect, xpathString } from './xml-parser.js';
 import { ReturnCode } from './return-codes.js';
 import { buildKeyManagementResponse, buildEbicsResponse, type EbicsResponseOptions } from './xml-builder.js';
 import { verifyAuthSignature, extractPublicKeyFromCertBase64 } from './xml-signature.js';
@@ -23,6 +23,7 @@ import { handlePub } from '../handlers/pub.js';
 import { handleHca as handleHcaKeyMgmt } from '../handlers/hca.js';
 import { handleHcs } from '../handlers/hcs.js';
 import { decryptUpload } from './upload-pipeline.js';
+import { verifyUploadSignature } from './upload-signature.js';
 import { logError } from '../logger.js';
 
 export interface DispatcherConfig {
@@ -107,6 +108,11 @@ function dispatchNoPubKeyDigests(ctx: HandlerContext, config: DispatcherConfig):
         ReturnCode.EBICS_UNSUPPORTED_ORDER_TYPE,
       );
   }
+}
+
+interface UploadResult {
+  technicalCode: ReturnCode;
+  businessCode: ReturnCode;
 }
 
 function errorResponse(code: ReturnCode, phase: EbicsResponseOptions['transactionPhase'] = 'Initialisation'): HandlerResult {
@@ -366,6 +372,9 @@ function handleUploadInit(
 
   const wrappedKey = xpathString('//ebics:body/ebics:DataTransfer/ebics:DataEncryptionInfo/ebics:TransactionKey/text()', ctx.doc);
   const signatureData = xpathString('//ebics:body/ebics:DataTransfer/ebics:SignatureData/text()', ctx.doc);
+  const signatureFlag = (xpathSelect('//ebics:BTUOrderParams/ebics:SignatureFlag', ctx.doc) as unknown[]).length > 0;
+  const dataDigest = xpathString('//ebics:body/ebics:DataTransfer/ebics:DataDigest/text()', ctx.doc);
+  const dataDigestVersion = xpathString('//ebics:body/ebics:DataTransfer/ebics:DataDigest/@SignatureVersion', ctx.doc);
 
   if (!wrappedKey) {
     return errorResponse(ReturnCode.EBICS_INVALID_REQUEST);
@@ -387,6 +396,9 @@ function handleUploadInit(
     transactionKey: wrappedKey,
     encKeyDigest: '',
     signatureData: signatureData ?? undefined,
+    dataDigest: dataDigest?.trim() ?? undefined,
+    dataDigestVersion: dataDigestVersion ?? undefined,
+    signatureFlag,
     serviceName: serviceName ?? undefined,
     msgName: msgName ?? undefined,
   });
@@ -419,21 +431,22 @@ function handleUploadInit(
  * an already-finalized transaction is a no-op ack that clears the record; if no
  * Receipt ever arrives, cleanExpiredTransactions reaps it.
  */
-function finalizeUpload(store: AppStore, transactionId: string): ReturnCode {
+function finalizeUpload(store: AppStore, transactionId: string): UploadResult {
+  const ok: UploadResult = { technicalCode: ReturnCode.EBICS_OK, businessCode: ReturnCode.EBICS_OK };
   const tx = store.getTransaction(transactionId);
   if (!tx) {
-    return ReturnCode.EBICS_OK;
+    return ok;
   }
 
   // Already processed on the last Transfer — this is a trailing Receipt ack.
   if (tx.phase === 'Receipt') {
     store.deleteTransaction(transactionId);
-    return ReturnCode.EBICS_OK;
+    return ok;
   }
 
   const hostConfig = store.getHostConfig();
   if (!hostConfig) {
-    return ReturnCode.EBICS_INTERNAL_ERROR;
+    return { technicalCode: ReturnCode.EBICS_INTERNAL_ERROR, businessCode: ReturnCode.EBICS_INTERNAL_ERROR };
   }
 
   let businessCode = ReturnCode.EBICS_OK;
@@ -446,6 +459,23 @@ function finalizeUpload(store: AppStore, transactionId: string): ReturnCode {
       );
       const subscriber = store.getSubscriber(tx.partnerId, tx.userId);
       const sub = subscriber ?? { partnerId: tx.partnerId, userId: tx.userId } as Subscriber;
+
+      // Like a bank, check the subscriber's signature (A006) over the delivered order data. This also holds for
+      // EBICS T, where it is merely a transport signature. A failure ends the transaction with a technical error
+      // and the order is neither processed nor stored.
+      const signatureCode = verifyUploadSignature({
+        subscriber: sub,
+        signatureDataB64: tx.signatureData,
+        wrappedTransactionKey: tx.transactionKey,
+        bankEncryptionPrivateKey: hostConfig.bankKeys.encryptionPrivateKey,
+        dataDigestB64: tx.dataDigest,
+        dataDigestVersion: tx.dataDigestVersion,
+        orderData: Buffer.from(rawContent, 'utf8'),
+      });
+      if (signatureCode !== ReturnCode.EBICS_OK) {
+        store.deleteTransaction(transactionId);
+        return { technicalCode: signatureCode, businessCode: signatureCode };
+      }
 
       switch (tx.orderType) {
         case 'PUB':
@@ -464,6 +494,7 @@ function finalizeUpload(store: AppStore, transactionId: string): ReturnCode {
             tx.msgName,
             sub,
             store,
+            tx.signatureFlag === true,
           );
           break;
       }
@@ -475,7 +506,7 @@ function finalizeUpload(store: AppStore, transactionId: string): ReturnCode {
 
   // Keep the record (marked finalized) to acknowledge an optional client Receipt.
   store.updateTransactionPhase(transactionId, 'Receipt');
-  return businessCode;
+  return { technicalCode: ReturnCode.EBICS_OK, businessCode };
 }
 
 function handleUploadContinuation(
@@ -488,10 +519,10 @@ function handleUploadContinuation(
   const { store } = config;
 
   if (phase === 'Receipt') {
-    const businessCode = finalizeUpload(store, transactionId);
+    const result = finalizeUpload(store, transactionId);
     return buildEbicsResponse({
-      technicalCode: ReturnCode.EBICS_OK,
-      businessCode,
+      technicalCode: result.technicalCode,
+      businessCode: result.businessCode,
       transactionId,
       transactionPhase: 'Receipt',
     });
@@ -511,11 +542,13 @@ function handleUploadContinuation(
 
   // EBICS uploads carry no Receipt phase: process the order as soon as the last
   // segment lands and return the business result in this Transfer response.
-  const businessCode = lastSegment ? finalizeUpload(store, transactionId) : ReturnCode.EBICS_OK;
+  const result: UploadResult = lastSegment
+    ? finalizeUpload(store, transactionId)
+    : { technicalCode: ReturnCode.EBICS_OK, businessCode: ReturnCode.EBICS_OK };
 
   return buildEbicsResponse({
-    technicalCode: ReturnCode.EBICS_OK,
-    businessCode,
+    technicalCode: result.technicalCode,
+    businessCode: result.businessCode,
     transactionId,
     transactionPhase: 'Transfer',
     segmentNumber,

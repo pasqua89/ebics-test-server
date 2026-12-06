@@ -65,7 +65,7 @@ describe('Uploads', () => {
     it('should upload and store content via BTU', async () => {
       const testContent = 'Hello from upload test!';
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(testContent, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(testContent, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
       // Init
       const initRes = await postEbics(
@@ -106,7 +106,7 @@ describe('Uploads', () => {
     it('should handle multi-segment BTU upload', async () => {
       const bigContent = 'X'.repeat(50) + Array.from({ length: 500 }, (_, i) => `Line ${i}: ${Math.random().toString(36)}`).join('\n');
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(bigContent, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(bigContent, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
       const initRes = await postEbics(
         app,
@@ -142,7 +142,7 @@ describe('Uploads', () => {
     it('should list uploaded orders', async () => {
       const testContent = 'admin test content';
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(testContent, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(testContent, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
       const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc));
       const initDoc = parseXml(await initRes.text());
@@ -160,7 +160,7 @@ describe('Uploads', () => {
   describe('Transaction lifecycle', () => {
     it('should clean up transaction after receipt', async () => {
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent('cleanup test', bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent('cleanup test', bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
       const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc));
       const initDoc = parseXml(await initRes.text());
@@ -224,9 +224,9 @@ describe('Uploads', () => {
 </Document>`;
 
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
-      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc));
+      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc, true));
       const initDoc = parseXml(await initRes.text());
       const txId = xpathString('//ebics:TransactionID/text()', initDoc)!;
 
@@ -248,9 +248,9 @@ describe('Uploads', () => {
 
       const pain001 = buildPain001(foreignIban, calculateIban('10020030', '8888888888'), '100.00');
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
-      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc));
+      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc, true));
       const txId = xpathString('//ebics:TransactionID/text()', parseXml(await initRes.text()))!;
       // EBICS uploads carry the business result in the last Transfer response.
       const transferRes = await postEbics(app, buildEbicsUploadTransferRequest(HOST_ID, clientKeys, txId, 1, true, enc.segments[0]));
@@ -271,9 +271,9 @@ describe('Uploads', () => {
 
       const pain001 = buildPain001(strangerIban, calculateIban('10020030', '8888888888'), '100.00');
       const bankEncPubKey = getBankEncPubKey(store);
-      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID);
+      const enc = encryptUploadContent(pain001, bankEncPubKey, PARTNER_ID, USER_ID, clientKeys.signatureKeyPair.privateKey);
 
-      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc));
+      const initRes = await postEbics(app, buildEbicsUploadInitRequest(HOST_ID, PARTNER_ID, USER_ID, clientKeys, bankCerts, 'SCT', 'pain.001', enc, true));
       const txId = xpathString('//ebics:TransactionID/text()', parseXml(await initRes.text()))!;
       const transferRes = await postEbics(app, buildEbicsUploadTransferRequest(HOST_ID, clientKeys, txId, 1, true, enc.segments[0]));
 

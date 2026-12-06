@@ -14,7 +14,7 @@ export enum ReturnCode {
   EBICS_TX_RECOVERY_SYNC = '061101',
 
   // Business errors
-  EBICS_AUTHORISATION_ORDER_TYPE_FAILED = '090003',
+  EBICS_AUTHORISATION_ORDER_IDENTIFIER_FAILED = '090003',
   EBICS_INVALID_ORDER_DATA_FORMAT = '090004',
   EBICS_NO_DOWNLOAD_DATA_AVAILABLE = '090005',
   EBICS_UNSUPPORTED_REQUEST_FOR_ORDER_INSTANCE = '090006',
@@ -38,13 +38,12 @@ export enum ReturnCode {
   EBICS_INVALID_ORDER_PARAMS = '091112',
   EBICS_INVALID_REQUEST_CONTENT = '091113',
   EBICS_ORDERID_UNKNOWN = '091114',
-  EBICS_ORDERID_ALREADY_EXISTS = '091115',
   EBICS_PROCESSING_ERROR = '091116',
   EBICS_MAX_ORDER_DATA_SIZE_EXCEEDED = '091117',
   EBICS_MAX_SEGMENTS_EXCEEDED = '091118',
   EBICS_MAX_TRANSACTIONS_EXCEEDED = '091119',
   EBICS_PARTNER_ID_MISMATCH = '091120',
-  EBICS_INCOMPATIBLE_ORDER_ATTRIBUTE = '091121',
+  EBICS_ORDER_ALREADY_EXISTS = '091122',
 
   // Key management errors
   EBICS_KEYMGMT_UNSUPPORTED_VERSION_SIGNATURE = '091201',
@@ -53,7 +52,6 @@ export enum ReturnCode {
   EBICS_KEYMGMT_KEYLENGTH_ERROR_SIGNATURE = '091204',
   EBICS_KEYMGMT_KEYLENGTH_ERROR_AUTHENTICATION = '091205',
   EBICS_KEYMGMT_KEYLENGTH_ERROR_ENCRYPTION = '091206',
-  EBICS_KEYMGMT_NO_X509_SUPPORT = '091207',
   EBICS_X509_CERTIFICATE_EXPIRED = '091208',
   EBICS_X509_CERTIFICATE_NOT_VALID_YET = '091209',
   EBICS_X509_WRONG_KEY_USAGE = '091210',
@@ -87,7 +85,7 @@ const REPORT_TEXTS: Record<string, string> = {
   [ReturnCode.EBICS_INVALID_REQUEST]: '[EBICS_INVALID_REQUEST] Message syntax does not conform with EBICS specs',
   [ReturnCode.EBICS_INTERNAL_ERROR]: '[EBICS_INTERNAL_ERROR] Internal error occurred during processing',
   [ReturnCode.EBICS_TX_RECOVERY_SYNC]: '[EBICS_TX_RECOVERY_SYNC] Synchronisation required between customer and bank systems',
-  [ReturnCode.EBICS_AUTHORISATION_ORDER_TYPE_FAILED]: '[EBICS_AUTHORISATION_ORDER_TYPE_FAILED] Subscriber not entitled to submit this order type',
+  [ReturnCode.EBICS_AUTHORISATION_ORDER_IDENTIFIER_FAILED]: '[EBICS_AUTHORISATION_ORDER_IDENTIFIER_FAILED] Subscriber not entitled to submit this order type or BTF combination',
   [ReturnCode.EBICS_INVALID_ORDER_DATA_FORMAT]: '[EBICS_INVALID_ORDER_DATA_FORMAT] Transferred order data does not match format',
   [ReturnCode.EBICS_NO_DOWNLOAD_DATA_AVAILABLE]: '[EBICS_NO_DOWNLOAD_DATA_AVAILABLE] No data available for selected download order type',
   [ReturnCode.EBICS_UNSUPPORTED_REQUEST_FOR_ORDER_INSTANCE]: '[EBICS_UNSUPPORTED_REQUEST_FOR_ORDER_INSTANCE] Bank does not support selected order request',
@@ -110,20 +108,18 @@ const REPORT_TEXTS: Record<string, string> = {
   [ReturnCode.EBICS_INVALID_ORDER_PARAMS]: '[EBICS_INVALID_ORDER_PARAMS] OrderParams content invalid',
   [ReturnCode.EBICS_INVALID_REQUEST_CONTENT]: '[EBICS_INVALID_REQUEST_CONTENT] Message semantically non-compliant to EBICS guidelines',
   [ReturnCode.EBICS_ORDERID_UNKNOWN]: '[EBICS_ORDERID_UNKNOWN] Submitted order number is unknown',
-  [ReturnCode.EBICS_ORDERID_ALREADY_EXISTS]: '[EBICS_ORDERID_ALREADY_EXISTS] Submitted order number already exists',
   [ReturnCode.EBICS_PROCESSING_ERROR]: '[EBICS_PROCESSING_ERROR] Other business-related errors occurred during processing',
   [ReturnCode.EBICS_MAX_ORDER_DATA_SIZE_EXCEEDED]: '[EBICS_MAX_ORDER_DATA_SIZE_EXCEEDED] Requested order size not supported by bank',
   [ReturnCode.EBICS_MAX_SEGMENTS_EXCEEDED]: '[EBICS_MAX_SEGMENTS_EXCEEDED] Submitted segment count for upload too high',
   [ReturnCode.EBICS_MAX_TRANSACTIONS_EXCEEDED]: '[EBICS_MAX_TRANSACTIONS_EXCEEDED] Maximum parallel transactions per customer exceeded',
   [ReturnCode.EBICS_PARTNER_ID_MISMATCH]: '[EBICS_PARTNER_ID_MISMATCH] Partner ID in ES file not identical to submitter',
-  [ReturnCode.EBICS_INCOMPATIBLE_ORDER_ATTRIBUTE]: '[EBICS_INCOMPATIBLE_ORDER_ATTRIBUTE] Order attribute incompatible with bank system order',
+  [ReturnCode.EBICS_ORDER_ALREADY_EXISTS]: '[EBICS_ORDER_ALREADY_EXISTS] The EBICS order already exists',
   [ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_SIGNATURE]: '[EBICS_KEYMGMT_UNSUPPORTED_VERSION_SIGNATURE] Signature key algorithm version not supported',
   [ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_AUTHENTICATION]: '[EBICS_KEYMGMT_UNSUPPORTED_VERSION_AUTHENTICATION] Authentication key algorithm version not supported',
   [ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_ENCRYPTION]: '[EBICS_KEYMGMT_UNSUPPORTED_VERSION_ENCRYPTION] Encryption key algorithm version not supported',
   [ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_SIGNATURE]: '[EBICS_KEYMGMT_KEYLENGTH_ERROR_SIGNATURE] Signature key length not supported',
   [ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_AUTHENTICATION]: '[EBICS_KEYMGMT_KEYLENGTH_ERROR_AUTHENTICATION] Authentication key length not supported',
   [ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_ENCRYPTION]: '[EBICS_KEYMGMT_KEYLENGTH_ERROR_ENCRYPTION] Encryption key length not supported',
-  [ReturnCode.EBICS_KEYMGMT_NO_X509_SUPPORT]: '[EBICS_KEYMGMT_NO_X509_SUPPORT] Bank does not support X.509 data evaluation',
   [ReturnCode.EBICS_X509_CERTIFICATE_EXPIRED]: '[EBICS_X509_CERTIFICATE_EXPIRED] Certificate not valid; has expired',
   [ReturnCode.EBICS_X509_CERTIFICATE_NOT_VALID_YET]: '[EBICS_X509_CERTIFICATE_NOT_VALID_YET] Certificate not yet in effect',
   [ReturnCode.EBICS_X509_WRONG_KEY_USAGE]: '[EBICS_X509_WRONG_KEY_USAGE] Certificate not issued for current use',
@@ -146,4 +142,60 @@ const REPORT_TEXTS: Record<string, string> = {
 
 export function getReportText(code: ReturnCode): string {
   return REPORT_TEXTS[code] ?? `[UNKNOWN] ${code}`;
+}
+
+/**
+ * Business-related return codes (EBICS 3.0 Annex 1, chapter 3). They travel in ebicsResponse/body/ReturnCode while the
+ * technical return code in the header stays EBICS_OK. Everything else is a technical code (header/mutable/ReturnCode).
+ */
+const BUSINESS_RETURN_CODES: ReadonlySet<string> = new Set<string>([
+  ReturnCode.EBICS_NO_ONLINE_CHECKS,
+  ReturnCode.EBICS_DOWNLOAD_SIGNED_ONLY,
+  ReturnCode.EBICS_AUTHORISATION_ORDER_IDENTIFIER_FAILED,
+  ReturnCode.EBICS_INVALID_ORDER_DATA_FORMAT,
+  ReturnCode.EBICS_NO_DOWNLOAD_DATA_AVAILABLE,
+  ReturnCode.EBICS_UNSUPPORTED_REQUEST_FOR_ORDER_INSTANCE,
+  ReturnCode.EBICS_RECOVERY_NOT_SUPPORTED,
+  ReturnCode.EBICS_INVALID_SIGNATURE_FILE_FORMAT,
+  ReturnCode.EBICS_ORDERID_UNKNOWN,
+  ReturnCode.EBICS_PROCESSING_ERROR,
+  ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_SIGNATURE,
+  ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_AUTHENTICATION,
+  ReturnCode.EBICS_KEYMGMT_UNSUPPORTED_VERSION_ENCRYPTION,
+  ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_SIGNATURE,
+  ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_AUTHENTICATION,
+  ReturnCode.EBICS_KEYMGMT_KEYLENGTH_ERROR_ENCRYPTION,
+  ReturnCode.EBICS_X509_CERTIFICATE_EXPIRED,
+  ReturnCode.EBICS_X509_CERTIFICATE_NOT_VALID_YET,
+  ReturnCode.EBICS_X509_WRONG_KEY_USAGE,
+  ReturnCode.EBICS_X509_WRONG_ALGORITHM,
+  ReturnCode.EBICS_X509_INVALID_THUMBPRINT,
+  ReturnCode.EBICS_X509_CTL_INVALID,
+  ReturnCode.EBICS_X509_UNKNOWN_CERTIFICATE_AUTHORITY,
+  ReturnCode.EBICS_X509_INVALID_POLICY,
+  ReturnCode.EBICS_X509_INVALID_BASIC_CONSTRAINTS,
+  ReturnCode.EBICS_ONLY_X509_SUPPORT,
+  ReturnCode.EBICS_KEYMGMT_DUPLICATE_KEY,
+  ReturnCode.EBICS_CERTIFICATES_VALIDATION_ERROR,
+  ReturnCode.EBICS_SIGNATURE_VERIFICATION_FAILED,
+  ReturnCode.EBICS_ACCOUNT_AUTHORISATION_FAILED,
+  ReturnCode.EBICS_AMOUNT_CHECK_FAILED,
+  ReturnCode.EBICS_SIGNER_UNKNOWN,
+  ReturnCode.EBICS_INVALID_SIGNER_STATE,
+  ReturnCode.EBICS_DUPLICATE_SIGNATURE,
+]);
+
+export function isBusinessReturnCode(code: ReturnCode): boolean {
+  return BUSINESS_RETURN_CODES.has(code);
+}
+
+/**
+ * Put a code where Annex 1 says it belongs: a business-related code goes into the body and leaves the technical code
+ * EBICS_OK; a technical code stays in the header.
+ */
+export function splitReturnCodes(technicalCode: ReturnCode, businessCode: ReturnCode): [ReturnCode, ReturnCode] {
+  if (isBusinessReturnCode(technicalCode)) {
+    return [ReturnCode.EBICS_OK, businessCode === ReturnCode.EBICS_OK ? technicalCode : businessCode];
+  }
+  return [technicalCode, businessCode];
 }

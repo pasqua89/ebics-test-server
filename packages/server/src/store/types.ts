@@ -92,6 +92,10 @@ export interface Transaction {
   transactionKey: string;
   encKeyDigest: string;
   signatureData?: string;
+  dataDigest?: string;
+  dataDigestVersion?: string;
+  /** BTUOrderParams/SignatureFlag was present: the signature is a bank-technical ES, not just a transport signature. */
+  signatureFlag?: boolean;
   serviceName?: string;
   msgName?: string;
   createdAt: string;

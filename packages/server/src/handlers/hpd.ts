@@ -22,10 +22,8 @@ export function handleHpd(
   version.ele(EBICS_NS.H005, 'Protocol').txt('H005');
   version.ele(EBICS_NS.H005, 'Authentication').txt('X002');
   version.ele(EBICS_NS.H005, 'Encryption').txt('E002');
-  // EBICS T subscribers have no signature key, so the bank advertises none to them.
-  if (subscriber.ebicsType !== 'T') {
-    version.ele(EBICS_NS.H005, 'Signature').txt('A006');
-  }
+  // T subscribers also have an A006 key: it signs every upload, but only as a transport signature.
+  version.ele(EBICS_NS.H005, 'Signature').txt('A006');
   protocol.ele(EBICS_NS.H005, 'Recovery').att('supported', 'false');
   protocol.ele(EBICS_NS.H005, 'PreValidation').att('supported', 'false');
   protocol.ele(EBICS_NS.H005, 'ClientDataDownload').att('supported', 'true');
